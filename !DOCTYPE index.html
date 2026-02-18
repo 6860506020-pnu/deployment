@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corporate Organization Chart</title>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --card-bg: #ffffff;
+            --primary: #0056b3;
+            --secondary: #6c757d;
+            --border: #dee2e6;
+            --shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; padding: 20px;
+            text-align: center;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            margin-bottom: 20px;
+        }
+
+        h1 { color: #333; margin: 0; }
+        p { color: #666; margin: 5px 0 15px; font-size: 14px; }
+
+        /* แถบเครื่องมือด้านบน */
+        .toolbar {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: var(--shadow);
+            display: inline-flex;
+            gap: 10px;
+            align-items: center;
+            border: 1px solid var(--border);
+            z-index: 100;
+        }
+
+        input {
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-family: 'Kanit';
+            width: 150px;
+        }
+
+        button {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Kanit';
+            font-weight: 500;
+            transition: 0.2s;
+        }
+
+        .btn-hire { background: var(--primary); color: white; }
+        .btn-find { background: #17a2b8; color: white; }
+        .btn-promote { background: #ffc107; color: black; }
+        .btn-fire { background: #dc3545; color: white; }
+        
+        button:hover { opacity: 0.9; transform: translateY(-1px); }
+
+        #msg-box {
+            margin-top: 10px; font-size: 14px; color: var(--secondary); height: 20px;
+        }
+
+        /* พื้นที่แสดงผังองค์กร */
+        #chart-container {
+            flex-grow: 1;
+            position: relative;
+            background: white;
+            border-radius: 10px;
+            margin-top: 15px;
+            border: 1px solid var(--border);
+            overflow: auto; /* Scroll ได้ */
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.05);
+            /* ลายตารางจางๆ */
+            background-image: radial-gradient(#dee2e6 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Layer สำหรับวาดเส้น SVG */
+        #svg-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 3000px; height: 2000px;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* เส้นเชื่อมแบบหักมุม */
+        .connector {
+            fill: none;
+            stroke: #adb5bd;
+            stroke-width: 2;
+        }
+
+        /* การ์ดพนักงาน (Node) */
+        .card {
+            position: absolute;
+            width: 100px;
+            padding: 10px;
+            background: var(--card-bg);
+            border-top: 4px solid var(--primary); /* แถบสีด้านบน */
+            border-radius: 4px;
+            box-shadow: var(--shadow);
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: all 0.3s ease;
+        }
+
+        .card-id { font-size: 18px; font-weight: bold; color: #333; }
+        .card-role { font-size: 10px; color: #888; margin-top: 2px; text-transform: uppercase; }
+        
+        .card:hover { transform: translateY(-5px); box-shadow: 0 10px 15px rgba(0,0,0,0.1); }
+
+        /* Highlight Styles */
+        .card.active {
+            border-top-color: #28a745;
+            background: #e8f5e9;
+            transform: scale(1.1);
+            z-index: 10;
+        }
+        .card.updated {
+            border-top-color: #ffc107;
+            background: #fff3cd;
+            transform: scale(1.1);
+            z-index: 10;
+        }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>🏢 HR System (BST Structure)</h1>
+        <p>ระบบจัดการฐานข้อมูลพนักงานแบบลำดับชั้น</p>
+        
+        <div class="toolbar">
+            <input type="number" id="empId" placeholder="รหัสพนักงาน (ID)" onkeydown="if(event.key==='Enter') execute('hire')">
+            <button class="btn-hire" onclick="execute('hire')">+ รับเข้า (Add)</button>
+            <button class="btn-find" onclick="execute('find')">ค้นหา (Search)</button>
+            <button class="btn-promote" onclick="execute('promote')">ปรับตำแหน่ง (Update)</button>
+            <button class="btn-fire" onclick="execute('fire')">ไล่ออก (Delete)</button>
+        </div>
+        <div id="msg-box">ระบบพร้อมทำงาน...</div>
+    </header>
+
+    <div id="chart-container">
+        <svg id="svg-layer"></svg>
+        </div>
+
+    <script>
+        // --- 1. Logic (BST) ---
+        class Employee {
+            constructor(id) {
+                this.id = id;
+                this.left = null; this.right = null;
+                this.x = 0; this.y = 0;
+            }
+        }
+
+        class OrgTree {
+            constructor() { this.root = null; }
+            insert(id) {
+                if(!this.root) this.root = new Employee(id);
+                else this._insert(this.root, new Employee(id));
+            }
+            _insert(node, newEmp) {
+                if(newEmp.id < node.id) {
+                    if(!node.left) node.left = newEmp; else this._insert(node.left, newEmp);
+                } else {
+                    if(!node.right) node.right = newEmp; else this._insert(node.right, newEmp);
+                }
+            }
+            search(node, id) {
+                if(!node) return null;
+                if(id < node.id) return this.search(node.left, id);
+                else if(id > node.id) return this.search(node.right, id);
+                else return node;
+            }
+            remove(id) { this.root = this._remove(this.root, id); }
+            _remove(node, id) {
+                if(!node) return null;
+                if(id < node.id) { node.left = this._remove(node.left, id); return node; }
+                else if(id > node.id) { node.right = this._remove(node.right, id); return node; }
+                else {
+                    if(!node.left && !node.right) return null;
+                    if(!node.left) return node.right;
+                    if(!node.right) return node.left;
+                    let temp = this._findMin(node.right);
+                    node.id = temp.id;
+                    node.right = this._remove(node.right, temp.id);
+                    return node;
+                }
+            }
+            _findMin(node) { while(node.left) node = node.left; return node; }
+        }
+
+        // --- 2. Controller ---
+        const bst = new OrgTree();
+        const container = document.getElementById('chart-container');
+        const svgLayer = document.getElementById('svg-layer');
+        const msg = document.getElementById('msg-box');
+        let cardElements = {};
+
+        function execute(action) {
+            const input = document.getElementById('empId');
+            const id = parseInt(input.value);
+
+            if(isNaN(id)) { msg.innerText = "กรุณาระบุรหัสพนักงานครับ"; return; }
+
+            if(action === 'hire') {
+                if(bst.search(bst.root, id)) { msg.innerText = `รหัส ${id} มีอยู่แล้วครับ`; return; }
+                bst.insert(id);
+                render();
+                msg.innerText = `รับพนักงานรหัส ${id} เข้าทำงานแล้ว`;
+            
+            } else if(action === 'find') {
+                const found = bst.search(bst.root, id);
+                if(found) {
+                    msg.innerText = `พบพนักงานรหัส ${id}`;
+                    highlight(id, 'active');
+                } else msg.innerText = `ไม่พบพนักงานรหัส ${id}`;
+            
+            } else if(action === 'promote') { // Update
+                if(!bst.search(bst.root, id)) { msg.innerText = `หาพนักงาน ${id} ไม่เจอ เลยแก้ไขไม่ได้`; return; }
+                
+                let newId = prompt(`เปลี่ยนรหัสพนักงานจาก ${id} เป็น?`);
+                newId = parseInt(newId);
+                
+                if(isNaN(newId)) return;
+                if(bst.search(bst.root, newId)) { msg.innerText = `รหัส ${newId} มีคนใช้อยู่แล้ว`; return; }
+
+                bst.remove(id);
+                bst.insert(newId);
+                render();
+                msg.innerText = `เปลี่ยนรหัส ${id} -> ${newId} สำเร็จ`;
+                highlight(newId, 'updated');
+
+            } else if(action === 'fire') {
+                if(!bst.search(bst.root, id)) { msg.innerText = `ไม่พบพนักงาน ${id} ให้ไล่ออก`; return; }
+                bst.remove(id);
+                render();
+                msg.innerText = `ไล่พนักงาน ${id} ออกแล้ว`;
+            }
+
+            input.value = ''; input.focus();
+        }
+
+        // --- 3. Render (Org Chart Style) ---
+        function render() {
+            // ล้างการ์ดเก่า (แต่เก็บ SVG ไว้เพราะมันอยู่ใน container เดียวกัน ต้องระวัง)
+            document.querySelectorAll('.card').forEach(e => e.remove());
+            svgLayer.innerHTML = '';
+            cardElements = {};
+
+            if(bst.root) {
+                // เริ่มวาดจากตรงกลาง (Offset กว้างๆ หน่อยเพราะการ์ดมันกว้าง)
+                calcPos(bst.root, 600, 50, 300); // 600 คือกึ่งกลางสมมติ
+                drawConnectors(bst.root);
+                drawCards(bst.root, 0);
+            }
+        }
+
+        function calcPos(node, x, y, offset) {
+            node.x = x; node.y = y;
+            const nextOffset = Math.max(offset / 1.9, 70); // ระยะห่าง
+            if(node.left) calcPos(node.left, x - offset, y + 100, nextOffset);
+            if(node.right) calcPos(node.right, x + offset, y + 100, nextOffset);
+        }
+
+        function drawCards(node, depth) {
+            if(!node) return;
+            
+            // สร้าง Role อัตโนมัติตามชั้นความลึก
+            let role = "Staff";
+            if(depth === 0) role = "CEO";
+            else if(depth === 1) role = "Manager";
+            else if(depth === 2) role = "Team Lead";
+
+            const div = document.createElement('div');
+            div.className = 'card';
+            div.innerHTML = `
+                <div class="card-id">${node.id}</div>
+                <div class="card-role">${role}</div>
+            `;
+            // จัดกึ่งกลาง: ลบออก 60 (ครึ่งหนึ่งของ width 120 โดยประมาณ)
+            div.style.left = (node.x - 60) + 'px';
+            div.style.top = (node.y) + 'px';
+            
+            container.appendChild(div);
+            cardElements[node.id] = div;
+
+            drawCards(node.left, depth + 1);
+            drawCards(node.right, depth + 1);
+        }
+
+        // วาดเส้นแบบหักมุม (Orthogonal)
+        function drawConnectors(node) {
+            if(!node) return;
+            if(node.left) createPath(node, node.left);
+            if(node.right) createPath(node, node.right);
+            
+            drawConnectors(node.left);
+            drawConnectors(node.right);
+        }
+
+        function createPath(parent, child) {
+            // จุดเริ่ม: ใต้การ์ดแม่ (แม่สูงประมาณ 65px)
+            const x1 = parent.x;
+            const y1 = parent.y + 65; 
+            // จุดจบ: เหนือการ์ดลูก
+            const x2 = child.x;
+            const y2 = child.y;
+
+            // จุดหักมุม (Midpoint Y)
+            const midY = y1 + (y2 - y1) / 2;
+
+            // สร้างเส้น SVG path: Move -> Vertical -> Horizontal -> Vertical
+            const d = `M ${x1} ${y1} V ${midY} H ${x2} V ${y2}`;
+
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("d", d);
+            path.setAttribute("class", "connector");
+            svgLayer.appendChild(path);
+        }
+
+        function highlight(id, className) {
+            const el = cardElements[id];
+            if(el) {
+                document.querySelectorAll('.card').forEach(c => {
+                    c.classList.remove('active');
+                    c.classList.remove('updated');
+                });
+                el.classList.add(className);
+                // Scroll ไปหาการ์ดนั้น (เผื่ออยู่ล่างๆ)
+                el.scrollIntoView({behavior: "smooth", block: "center", inline: "center"});
+                
+                setTimeout(() => el.classList.remove(className), 2000);
+            }
+        }
+
+        // Init Data
+        [500, 300, 700, 200, 400, 600, 800].forEach(n => bst.insert(n));
+        render();
+
+    </script>
+</body>
+</html>
